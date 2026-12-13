@@ -1,0 +1,16 @@
+menu "Tadpole Wi-Fi"
+
+config TADPOLE_WIFI_SSID
+    string "Wi-Fi network name (SSID)"
+    default ""
+    help
+        Wi-Fi network the ESP32 connects to. This value is stored in the local
+        sdkconfig file, which should not be committed to a public repository.
+
+config TADPOLE_WIFI_PASSWORD
+    string "Wi-Fi password"
+    default ""
+    help
+        Password for the configured Wi-Fi network. Keep sdkconfig private.
+
+endmenu
