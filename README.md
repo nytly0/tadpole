@@ -4,9 +4,9 @@ A cat toy: a cheap RC car (about ₹800) that I control from a web page on my
 phone. Made for my cat, Kaju.
 
 The car is completely stock. An ESP32 "presses" the four buttons on its remote
-through transistors, and hosts a small web page with forward, back, left, and
-right controls. The range is limited by the car's RF remote which is fortunately
-long-range to cover my apartment.
+through transistors, and hosts a small web page with a mouse- and touch-
+controlled joystick. The range is limited by the car's RF remote which is
+fortunately long-range to cover my apartment.
 
 ## How
 
@@ -32,13 +32,14 @@ through a series diode (about 2.6V at the remote), with a common ground.
 
 ## Controls and firmware
 
-- **Controls:** hold a direction to press the matching remote button, release to
-  stop. Pins: Forward GPIO 5, Back GPIO 18, Left GPIO 21, Right GPIO 4.
+- **Controls:** drag the joystick with a mouse or touch to press the matching
+  remote buttons; release to stop. Diagonal movement combines directions. Pins:
+  Forward GPIO 5, Back GPIO 18, Left GPIO 21, Right GPIO 4.
 - **Speed:** forward and back are pulsed (400 ms period, 40% default duty, set
   by the slider). Left and right are steady.
 - **Auto:** 1 to 3 short moves per burst, then a freeze of 3 s (Playful) to 8 s
-  (Calm) from the Energy slider. A manual press cancels it, and it times out
-  after 10 minutes.
+  (Calm) from the Energy slider. Moving the joystick cancels it, and it times
+  out after 10 minutes.
 - **Safety:** opposite directions are interlocked, all outputs start LOW, and a
   500 ms heartbeat failsafe clears outputs if the browser goes silent. **Stop**
   cancels Auto and clears everything.
@@ -48,11 +49,8 @@ through a series diode (about 2.6V at the remote), with a common ground.
 Install ESP-IDF and its tools, then open an ESP-IDF command prompt in this
 project directory.
 
-- The remote markup is in `main/index.html`, and its browser interactions are
-  in `main/app.js`. The `new.css` classless framework and project-specific
-  `site.css` theme provide styling. All assets are embedded in the firmware,
-  so the page works without a CDN.
-- `new.css` is MIT-licensed; see [THIRD_PARTY_NOTICES.md](./THIRD_PARTY_NOTICES.md).
+- Third-party licenses are recorded in
+  [THIRD_PARTY_NOTICES.md](./THIRD_PARTY_NOTICES.md).
 
 1. Run `idf.py menuconfig` and set your network name and password under
    **Tadpole Wi-Fi**.

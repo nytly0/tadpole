@@ -1,26 +1,43 @@
-const buttons = [...document.querySelectorAll("button[data-url]")];
 const status = document.getElementById("status");
-const activeButtons = new Set();
-const dutySlider = document.getElementById("duty");
-const dutyValue = document.getElementById("duty-value");
 const autoToggle = document.getElementById("auto-toggle");
 const stopButton = document.getElementById("stop-button");
 const energySlider = document.getElementById("energy");
 const energyValue = document.getElementById("energy-value");
+const dutySlider = document.getElementById("duty");
+const dutyValue = document.getElementById("duty-value");
+
+const directionRoutes = {
+    forward: "/forward",
+    backward: "/backward",
+    left: "/left",
+    right: "/right",
+};
+const directionLabels = {
+    forward: "Forward",
+    backward: "Back",
+    left: "Left",
+    right: "Right",
+};
+const joystickThreshold = 25;
+const activeDirections = new Set();
 let autoEnabled = false;
 let autoRequestInProgress = false;
+let joystickDeflected = false;
+let joystickLockedUntilCenter = false;
 
 function updateStatus() {
-    const activeLabels = [...activeButtons].map((button) =>
-        button.dataset.label
+    const activeLabels = [...activeDirections].map(
+        (direction) => directionLabels[direction],
     );
     status.textContent = activeLabels.length
         ? `${activeLabels.join(" + ")} active`
-        : "Ready";
+        : autoEnabled
+          ? "Auto mode active"
+          : "Ready";
 }
 
-function sendCommand(button, isPressed) {
-    fetch(button.dataset.url, {
+function sendDirectionCommand(direction, isPressed) {
+    fetch(directionRoutes[direction], {
         method: "POST",
         headers: { "Content-Type": "text/plain" },
         body: isPressed ? "1" : "0",
@@ -32,68 +49,144 @@ function sendCommand(button, isPressed) {
             }
         })
         .catch(() => {
-            if (activeButtons.delete(button)) {
-                button.classList.remove("on");
-                updateStatus();
+            if (isPressed) {
+                applyDirections(new Set());
             }
             status.textContent = "Connection error";
         });
 }
 
-// Release the opposite direction locally as well as relying on firmware interlocks.
-function releaseOpposite(button) {
-    const opposite = buttons.find(
-        (candidate) => candidate.dataset.url === button.dataset.opposite,
-    );
-    if (opposite) {
-        release(opposite);
+// Send only directions whose state changed; the ESP32 still enforces interlocks.
+function applyDirections(nextDirections) {
+    for (const direction of activeDirections) {
+        if (!nextDirections.has(direction)) {
+            activeDirections.delete(direction);
+            sendDirectionCommand(direction, false);
+        }
     }
+
+    for (const direction of nextDirections) {
+        if (!activeDirections.has(direction)) {
+            activeDirections.add(direction);
+            sendDirectionCommand(direction, true);
+        }
+    }
+
+    updateStatus();
 }
 
-function press(button, event) {
-    event.preventDefault();
-    if (autoEnabled) {
+// Convert the library's signed axes into one vertical and one horizontal command.
+function handleJoystickMove(stick) {
+    const x = Number(stick.x);
+    const y = Number(stick.y);
+    const requestedDirections = new Set();
+
+    if (y > joystickThreshold) {
+        requestedDirections.add("forward");
+    } else if (y < -joystickThreshold) {
+        requestedDirections.add("backward");
+    }
+
+    if (x > joystickThreshold) {
+        requestedDirections.add("right");
+    } else if (x < -joystickThreshold) {
+        requestedDirections.add("left");
+    }
+
+    joystickDeflected =
+        Math.abs(x) > joystickThreshold || Math.abs(y) > joystickThreshold;
+
+    if (joystickLockedUntilCenter) {
+        applyDirections(new Set());
+        if (!joystickDeflected) {
+            joystickLockedUntilCenter = false;
+        }
+        return;
+    }
+
+    if (autoEnabled && requestedDirections.size > 0) {
+        joystickLockedUntilCenter = joystickDeflected;
+        applyDirections(new Set());
         setAuto(false);
         return;
     }
-    if (activeButtons.has(button)) {
-        return;
+
+    applyDirections(requestedDirections);
+}
+
+// Auto starts from a clean stop; joystick input works with both mouse and touch.
+if (typeof JoyStick === "undefined") {
+    status.textContent = "Joystick library failed to load";
+} else {
+    new JoyStick("joyDiv", {
+        title: "joystick",
+        internalFillColor: "#b7d5a5",
+        internalStrokeColor: "#526648",
+        externalStrokeColor: "#758270",
+        internalDrawArrows: true,
+        autoReturnToCenter: true,
+    }, handleJoystickMove);
+
+    // Keep mouse control working in desktop browsers that also expose touch events.
+    const joystickCanvas = document.getElementById("joystick");
+    let mousePointerId = null;
+
+    function handleMousePointer(event) {
+        const bounds = joystickCanvas.getBoundingClientRect();
+        const range = bounds.width / 4;
+        const x = Math.max(-100, Math.min(100,
+            ((event.clientX - bounds.left - bounds.width / 2) / range) * 100,
+        ));
+        const y = Math.max(-100, Math.min(100,
+            ((bounds.top + bounds.height / 2 - event.clientY) / range) * 100,
+        ));
+
+        handleJoystickMove({ x, y });
     }
 
-    releaseOpposite(button);
-    activeButtons.add(button);
-    button.classList.add("on");
-    updateStatus();
-    button.setPointerCapture(event.pointerId);
-    sendCommand(button, true);
-}
+    joystickCanvas.addEventListener("pointerdown", (event) => {
+        if (event.pointerType !== "mouse") {
+            return;
+        }
 
-function release(button) {
-    if (!activeButtons.delete(button)) {
-        return;
+        event.preventDefault();
+        mousePointerId = event.pointerId;
+        joystickCanvas.setPointerCapture(mousePointerId);
+        handleMousePointer(event);
+    });
+
+    joystickCanvas.addEventListener("pointermove", (event) => {
+        if (event.pointerId === mousePointerId) {
+            handleMousePointer(event);
+        }
+    });
+
+    function releaseMousePointer(event) {
+        if (event.pointerId !== mousePointerId) {
+            return;
+        }
+
+        mousePointerId = null;
+        handleJoystickMove({ x: 0, y: 0 });
     }
 
-    button.classList.remove("on");
-    updateStatus();
-    sendCommand(button, false);
+    joystickCanvas.addEventListener("pointerup", releaseMousePointer);
+    joystickCanvas.addEventListener("pointercancel", releaseMousePointer);
 }
 
-function releaseAll() {
-    [...activeButtons].forEach(release);
-}
-
-// Keep the toggle synchronized when auto mode ends on the ESP32.
 function updateAutoUi(enabled) {
     autoEnabled = enabled;
     autoToggle.textContent = `Auto: ${enabled ? "On" : "Off"}`;
     autoToggle.classList.toggle("on", enabled);
     autoToggle.setAttribute("aria-pressed", String(enabled));
+    updateStatus();
 }
 
 async function syncAutoUi() {
     if (autoRequestInProgress) {
         return;
     }
+
     try {
         const response = await fetch("/auto");
         if (!response.ok) {
@@ -105,17 +198,19 @@ async function syncAutoUi() {
     }
 }
 
-// Read the firmware's value so a reloaded page keeps the slider accurate.
+// Read the firmware's value so a reloaded page shows the current setting.
 async function syncEnergyUi() {
     try {
         const response = await fetch("/energy");
         if (!response.ok) {
             throw new Error(`HTTP ${response.status}`);
         }
+
         const energy = Number(await response.text());
         if (!Number.isInteger(energy) || energy < 0 || energy > 100) {
             throw new Error("Invalid energy response");
         }
+
         energySlider.value = String(energy);
         energyValue.value = `${energy}%`;
     } catch {
@@ -123,7 +218,6 @@ async function syncEnergyUi() {
     }
 }
 
-// The firmware starts/stops the state machine and always clears motion on a toggle.
 async function setAuto(enabled) {
     autoRequestInProgress = true;
     autoToggle.disabled = true;
@@ -136,6 +230,7 @@ async function setAuto(enabled) {
         if (!response.ok) {
             throw new Error(`HTTP ${response.status}`);
         }
+
         updateAutoUi(enabled);
         status.textContent = enabled ? "Auto mode active" : "Stopped";
     } catch {
@@ -149,14 +244,16 @@ async function setAuto(enabled) {
 autoToggle.addEventListener("click", () => {
     const enabling = !autoEnabled;
     if (enabling) {
-        releaseAll();
+        joystickLockedUntilCenter = joystickDeflected;
+        applyDirections(new Set());
     }
     setAuto(enabling);
 });
 
-// A single stop request clears manual outputs and auto mode on the ESP32.
+// Stop also blocks a still-deflected joystick until it returns to center.
 stopButton.addEventListener("click", async () => {
-    releaseAll();
+    joystickLockedUntilCenter = joystickDeflected;
+    applyDirections(new Set());
     autoRequestInProgress = true;
     autoToggle.disabled = true;
     try {
@@ -164,6 +261,7 @@ stopButton.addEventListener("click", async () => {
         if (!response.ok) {
             throw new Error(`HTTP ${response.status}`);
         }
+
         updateAutoUi(false);
         status.textContent = "Stopped";
     } catch {
@@ -174,12 +272,10 @@ stopButton.addEventListener("click", async () => {
     }
 });
 
-// A manual press while auto is active cancels auto instead of starting motion.
 window.setInterval(syncAutoUi, 1000);
 syncAutoUi();
 syncEnergyUi();
 
-// Show energy immediately and let the ESP32 apply it to the next freeze.
 energySlider.addEventListener("input", () => {
     energyValue.value = `${energySlider.value}%`;
 });
@@ -199,7 +295,6 @@ energySlider.addEventListener("change", () => {
         });
 });
 
-// Send the selected forward/back duty to the ESP32.
 dutySlider.addEventListener("input", () => {
     dutyValue.value = `${dutySlider.value}%`;
 });
@@ -219,24 +314,20 @@ dutySlider.addEventListener("change", () => {
         });
 });
 
-buttons.forEach((button) => {
-    button.addEventListener("pointerdown", (event) => press(button, event));
-    button.addEventListener("pointerup", () => release(button));
-    button.addEventListener("pointercancel", () => release(button));
-    button.addEventListener("lostpointercapture", () => release(button));
+window.addEventListener("blur", () => {
+    joystickLockedUntilCenter = joystickDeflected;
+    applyDirections(new Set());
 });
+window.addEventListener("pagehide", () => applyDirections(new Set()));
 
-window.addEventListener("blur", releaseAll);
-window.addEventListener("pagehide", releaseAll);
-
-// Keep held outputs alive; the ESP32 fails safe if these stop arriving.
+// Refresh the existing 500 ms firmware failsafe while the joystick is deflected.
 window.setInterval(() => {
-    if (activeButtons.size === 0) {
+    if (activeDirections.size === 0) {
         return;
     }
-    fetch("/heartbeat", { method: "POST", keepalive: true })
-        .catch(() => {
-            status.textContent = "Connection error";
-            releaseAll();
-        });
+
+    fetch("/heartbeat", { method: "POST", keepalive: true }).catch(() => {
+        applyDirections(new Set());
+        status.textContent = "Connection error";
+    });
 }, 150);

@@ -20,6 +20,8 @@ extern const char help_html_start[] asm("_binary_help_html_start");
 extern const char help_html_end[] asm("_binary_help_html_end");
 extern const char app_js_start[] asm("_binary_app_js_start");
 extern const char app_js_end[] asm("_binary_app_js_end");
+extern const char joy_min_js_start[] asm("_binary_joy_min_js_start");
+extern const char joy_min_js_end[] asm("_binary_joy_min_js_end");
 extern const char new_css_start[] asm("_binary_new_css_start");
 extern const char new_css_end[] asm("_binary_new_css_end");
 extern const char site_css_start[] asm("_binary_site_css_start");
@@ -33,7 +35,12 @@ static esp_err_t send_embedded_file(httpd_req_t *req, const char *start,
     return err;
   }
 
-  return httpd_resp_send(req, start, end - start);
+  err = httpd_resp_set_hdr(req, "Cache-Control", "no-store");
+  if (err != ESP_OK) {
+    return err;
+  }
+
+  return httpd_resp_send(req, start, end - start - 1);
 }
 
 static esp_err_t root_get_handler(httpd_req_t *req) {
@@ -48,6 +55,11 @@ static esp_err_t help_get_handler(httpd_req_t *req) {
 
 static esp_err_t app_js_get_handler(httpd_req_t *req) {
   return send_embedded_file(req, app_js_start, app_js_end,
+                            "application/javascript; charset=utf-8");
+}
+
+static esp_err_t joy_min_js_get_handler(httpd_req_t *req) {
+  return send_embedded_file(req, joy_min_js_start, joy_min_js_end,
                             "application/javascript; charset=utf-8");
 }
 
@@ -76,6 +88,11 @@ static const httpd_uri_t app_js_uri = {.uri = "/app.js",
                                        .handler = app_js_get_handler,
                                        .user_ctx = NULL};
 
+static const httpd_uri_t joy_min_js_uri = {.uri = "/joy.min.js",
+                                           .method = HTTP_GET,
+                                           .handler = joy_min_js_get_handler,
+                                           .user_ctx = NULL};
+
 static const httpd_uri_t new_css_uri = {.uri = "/new.css",
                                         .method = HTTP_GET,
                                         .handler = new_css_get_handler,
@@ -96,6 +113,7 @@ static void start_webserver(void) {
   ESP_ERROR_CHECK(httpd_register_uri_handler(server, &root_uri));
   ESP_ERROR_CHECK(httpd_register_uri_handler(server, &help_uri));
   ESP_ERROR_CHECK(httpd_register_uri_handler(server, &app_js_uri));
+  ESP_ERROR_CHECK(httpd_register_uri_handler(server, &joy_min_js_uri));
   ESP_ERROR_CHECK(httpd_register_uri_handler(server, &new_css_uri));
   ESP_ERROR_CHECK(httpd_register_uri_handler(server, &site_css_uri));
   ESP_ERROR_CHECK(control_register_routes(server));

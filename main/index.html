@@ -9,41 +9,12 @@
     </head>
     <body class="remote-page">
         <main>
-            <div class="remote" role="group" aria-label="Direction controls">
-                <button class="forward" data-url="/forward"
-                    data-opposite="/backward"
-                    data-label="Forward">
-                    <span class="arrow" aria-hidden="true">&#8593;</span>
-                    <span>Forward</span>
-                    <small>D5</small>
-                </button>
-                <button class="left" data-url="/left" data-opposite="/right"
-                    data-label="Left">
-                    <span class="arrow" aria-hidden="true">&#8592;</span>
-                    <span>Left</span>
-                    <small>D21</small>
-                </button>
-                <div class="center" aria-hidden="true">ESP32</div>
-                <button class="right" data-url="/right" data-opposite="/left"
-                    data-label="Right">
-                    <span class="arrow" aria-hidden="true">&#8594;</span>
-                    <span>Right</span>
-                    <small>D4</small>
-                </button>
-                <button class="backward" data-url="/backward"
-                    data-opposite="/forward"
-                    data-label="Backward">
-                    <span class="arrow" aria-hidden="true">&#8595;</span>
-                    <span>Backward</span>
-                    <small>D18</small>
-                </button>
-            </div>
+            <div id="joyDiv" role="group" aria-label="Joystick control"></div>
 
             <button id="stop-button" class="stop-button" type="button">
                 Stop everything
             </button>
 
-            <!-- Auto mode is separately cancellable and the firmware enforces its time limit. -->
             <section class="auto-mode" aria-label="Automatic mode">
                 <button id="auto-toggle" class="auto-toggle" type="button"
                     aria-pressed="false">Auto: Off</button>
@@ -61,7 +32,6 @@
                 </div>
             </section>
 
-            <!-- This slider sets the forward/back pulse duty; side controls stay digital. -->
             <div class="speed">
                 <label for="duty">
                     <span>Forward / back speed</span>
@@ -77,6 +47,7 @@
             </nav>
         </main>
 
-        <script src="/app.js" defer></script>
+        <script src="/joy.min.js?v=2" defer></script>
+        <script src="/app.js?v=2" defer></script>
     </body>
 </html>
