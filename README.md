@@ -48,6 +48,12 @@ through a series diode (about 2.6V at the remote), with a common ground.
 Install ESP-IDF and its tools, then open an ESP-IDF command prompt in this
 project directory.
 
+- The remote markup is in `main/index.html`, and its browser interactions are
+  in `main/app.js`. The `new.css` classless framework and project-specific
+  `site.css` theme provide styling. All assets are embedded in the firmware,
+  so the page works without a CDN.
+- `new.css` is MIT-licensed; see [THIRD_PARTY_NOTICES.md](./THIRD_PARTY_NOTICES.md).
+
 1. Run `idf.py menuconfig` and set your network name and password under
    **Tadpole Wi-Fi**.
 2. Build with `idf.py build`.
