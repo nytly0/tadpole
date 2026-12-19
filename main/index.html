@@ -76,6 +76,13 @@
             transition: background 0.1s, border-color 0.1s;
         }
 
+        button:focus-visible,
+        a:focus-visible,
+        input:focus-visible {
+            outline: 2px solid #b7d5a5;
+            outline-offset: 3px;
+        }
+
         .forward {
             grid-area: forward;
         }
@@ -90,6 +97,74 @@
 
         .backward {
             grid-area: backward;
+        }
+
+        .speed {
+            margin-top: 18px;
+            padding-top: 14px;
+            border-top: 1px solid #414a42;
+        }
+
+        .speed label {
+            display: flex;
+            justify-content: space-between;
+            margin-bottom: 8px;
+            color: #b8c2b7;
+            font-size: 13px;
+        }
+
+        .speed output {
+            color: #e5e9e4;
+            font: 12px ui-monospace, monospace;
+        }
+
+        .speed input {
+            width: 100%;
+            accent-color: #b7d5a5;
+        }
+
+        .auto-mode {
+            margin-top: 18px;
+            padding-top: 14px;
+            border-top: 1px solid #414a42;
+        }
+
+        button.auto-toggle {
+            min-height: 44px;
+            flex-direction: row;
+            cursor: pointer;
+        }
+
+        button.auto-toggle:disabled {
+            opacity: 0.65;
+        }
+
+        button.stop-button {
+            min-height: 46px;
+            margin-top: 12px;
+            border-color: #76504a;
+            background: #35231f;
+            color: #ffd9d0;
+            cursor: pointer;
+        }
+
+        button.stop-button:hover {
+            background: #472b26;
+        }
+
+        .auto-hint,
+        .energy-range {
+            display: flex;
+            justify-content: space-between;
+            margin: 6px 0 0;
+            color: #9ba69b;
+            font-size: 11px;
+        }
+
+        .auto-mode .speed {
+            margin-top: 12px;
+            padding-top: 0;
+            border-top: 0;
         }
 
         .center {
@@ -147,32 +222,62 @@
         <main>
             <p class="eyebrow">Tadpole</p>
             <h1>Remote</h1>
-            <p class="hint">Hold to move. Release to stop.</p>
+            <p class="hint">Hold a direction to move. Let go to stop.</p>
 
             <div class="remote" role="group" aria-label="Direction controls">
-                <button class="forward" data-url="/forward"
+                <button class="forward" data-url="/forward" data-opposite="/backward"
                     data-label="Forward">
                     <span class="arrow" aria-hidden="true">&#8593;</span>
                     <span>Forward</span>
                     <small>D5</small>
                 </button>
-                <button class="left" data-url="/left" data-label="Left">
+                <button class="left" data-url="/left" data-opposite="/right"
+                    data-label="Left">
                     <span class="arrow" aria-hidden="true">&#8592;</span>
                     <span>Left</span>
                     <small>D21</small>
                 </button>
                 <div class="center" aria-hidden="true">ESP32</div>
-                <button class="right" data-url="/right" data-label="Right">
+                <button class="right" data-url="/right" data-opposite="/left"
+                    data-label="Right">
                     <span class="arrow" aria-hidden="true">&#8594;</span>
                     <span>Right</span>
                     <small>D4</small>
                 </button>
-                <button class="backward" data-url="/backward"
+                <button class="backward" data-url="/backward" data-opposite="/forward"
                     data-label="Backward">
                     <span class="arrow" aria-hidden="true">&#8595;</span>
                     <span>Backward</span>
                     <small>D18</small>
                 </button>
+            </div>
+
+            <button id="stop-button" class="stop-button" type="button">
+                Stop everything
+            </button>
+
+            <!-- Auto mode is separately cancellable and the firmware enforces its time limit. -->
+            <section class="auto-mode" aria-label="Automatic mode">
+                <button id="auto-toggle" class="auto-toggle" type="button"
+                    aria-pressed="false">Auto: Off</button>
+                <p class="auto-hint">Automatic movement stops after 10 minutes.</p>
+                <div class="speed">
+                    <label for="energy">
+                        <span>Energy</span>
+                        <output id="energy-value" for="energy">50%</output>
+                    </label>
+                    <input id="energy" type="range" min="0" max="100" value="50">
+                    <div class="energy-range"><span>Calm</span><span>Playful</span></div>
+                </div>
+            </section>
+
+            <!-- This slider sets the forward/back pulse duty; side controls stay digital. -->
+            <div class="speed">
+                <label for="duty">
+                    <span>Forward / back speed</span>
+                    <output id="duty-value" for="duty">40%</output>
+                </label>
+                <input id="duty" type="range" min="0" max="100" value="40">
             </div>
 
             <small id="status" aria-live="polite">Ready</small>
@@ -186,6 +291,14 @@
         const buttons = [...document.querySelectorAll("button[data-url]")];
         const status = document.getElementById("status");
         const activeButtons = new Set();
+        const dutySlider = document.getElementById("duty");
+        const dutyValue = document.getElementById("duty-value");
+        const autoToggle = document.getElementById("auto-toggle");
+        const stopButton = document.getElementById("stop-button");
+        const energySlider = document.getElementById("energy");
+        const energyValue = document.getElementById("energy-value");
+        let autoEnabled = false;
+        let autoRequestInProgress = false;
 
         function updateStatus() {
             const activeLabels = [...activeButtons].map((button) => button.dataset.label);
@@ -215,12 +328,27 @@
                 });
         }
 
+        // Release the opposite direction locally as well as relying on firmware interlocks.
+        function releaseOpposite(button) {
+            const opposite = buttons.find(
+                (candidate) => candidate.dataset.url === button.dataset.opposite,
+            );
+            if (opposite) {
+                release(opposite);
+            }
+        }
+
         function press(button, event) {
             event.preventDefault();
+            if (autoEnabled) {
+                setAuto(false);
+                return;
+            }
             if (activeButtons.has(button)) {
                 return;
             }
 
+            releaseOpposite(button);
             activeButtons.add(button);
             button.classList.add("on");
             updateStatus();
@@ -242,6 +370,143 @@
             [...activeButtons].forEach(release);
         }
 
+        // Keep the toggle synchronized when auto mode ends on the ESP32.
+        function updateAutoUi(enabled) {
+            autoEnabled = enabled;
+            autoToggle.textContent = `Auto: ${enabled ? "On" : "Off"}`;
+            autoToggle.classList.toggle("on", enabled);
+            autoToggle.setAttribute("aria-pressed", String(enabled));
+        }
+
+        async function syncAutoUi() {
+            if (autoRequestInProgress) {
+                return;
+            }
+            try {
+                const response = await fetch("/auto");
+                if (!response.ok) {
+                    throw new Error(`HTTP ${response.status}`);
+                }
+                updateAutoUi((await response.text()) === "1");
+            } catch {
+                status.textContent = "Connection error";
+            }
+        }
+
+        // Read the firmware's value so a reloaded page keeps the slider accurate.
+        async function syncEnergyUi() {
+            try {
+                const response = await fetch("/energy");
+                if (!response.ok) {
+                    throw new Error(`HTTP ${response.status}`);
+                }
+                const energy = Number(await response.text());
+                if (!Number.isInteger(energy) || energy < 0 || energy > 100) {
+                    throw new Error("Invalid energy response");
+                }
+                energySlider.value = String(energy);
+                energyValue.value = `${energy}%`;
+            } catch {
+                status.textContent = "Connection error";
+            }
+        }
+
+        // The firmware starts/stops the state machine and always clears motion on a toggle.
+        async function setAuto(enabled) {
+            autoRequestInProgress = true;
+            autoToggle.disabled = true;
+            try {
+                const response = await fetch("/auto", {
+                    method: "POST",
+                    headers: { "Content-Type": "text/plain" },
+                    body: enabled ? "1" : "0",
+                });
+                if (!response.ok) {
+                    throw new Error(`HTTP ${response.status}`);
+                }
+                updateAutoUi(enabled);
+                status.textContent = enabled ? "Auto mode active" : "Stopped";
+            } catch {
+                status.textContent = "Connection error";
+            } finally {
+                autoRequestInProgress = false;
+                autoToggle.disabled = false;
+            }
+        }
+
+        autoToggle.addEventListener("click", () => {
+            const enabling = !autoEnabled;
+            if (enabling) {
+                releaseAll();
+            }
+            setAuto(enabling);
+        });
+
+        // A single stop request clears manual outputs and auto mode on the ESP32.
+        stopButton.addEventListener("click", async () => {
+            releaseAll();
+            autoRequestInProgress = true;
+            autoToggle.disabled = true;
+            try {
+                const response = await fetch("/stop", { method: "POST" });
+                if (!response.ok) {
+                    throw new Error(`HTTP ${response.status}`);
+                }
+                updateAutoUi(false);
+                status.textContent = "Stopped";
+            } catch {
+                status.textContent = "Stop failed - check the ESP32 connection";
+            } finally {
+                autoRequestInProgress = false;
+                autoToggle.disabled = false;
+            }
+        });
+
+        // A manual press while auto is active cancels auto instead of starting motion.
+        window.setInterval(syncAutoUi, 1000);
+        syncAutoUi();
+        syncEnergyUi();
+
+        // Show energy immediately and let the ESP32 apply it to the next freeze.
+        energySlider.addEventListener("input", () => {
+            energyValue.value = `${energySlider.value}%`;
+        });
+        energySlider.addEventListener("change", () => {
+            fetch("/energy", {
+                method: "POST",
+                headers: { "Content-Type": "text/plain" },
+                body: energySlider.value,
+            })
+                .then((response) => {
+                    if (!response.ok) {
+                        throw new Error(`HTTP ${response.status}`);
+                    }
+                })
+                .catch(() => {
+                    status.textContent = "Connection error";
+                });
+        });
+
+        // Send the selected forward/back duty to the ESP32.
+        dutySlider.addEventListener("input", () => {
+            dutyValue.value = `${dutySlider.value}%`;
+        });
+        dutySlider.addEventListener("change", () => {
+            fetch("/duty", {
+                method: "POST",
+                headers: { "Content-Type": "text/plain" },
+                body: dutySlider.value,
+            })
+                .then((response) => {
+                    if (!response.ok) {
+                        throw new Error(`HTTP ${response.status}`);
+                    }
+                })
+                .catch(() => {
+                    status.textContent = "Connection error";
+                });
+        });
+
         buttons.forEach((button) => {
             button.addEventListener("pointerdown", (event) => press(button, event));
             button.addEventListener("pointerup", () => release(button));
@@ -251,6 +516,18 @@
 
         window.addEventListener("blur", releaseAll);
         window.addEventListener("pagehide", releaseAll);
+
+        // Keep held outputs alive; the ESP32 fails safe if these stop arriving.
+        window.setInterval(() => {
+            if (activeButtons.size === 0) {
+                return;
+            }
+            fetch("/heartbeat", { method: "POST", keepalive: true })
+                .catch(() => {
+                    status.textContent = "Connection error";
+                    releaseAll();
+                });
+        }, 150);
         </script>
     </body>
 </html>
